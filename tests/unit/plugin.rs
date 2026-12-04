@@ -22,7 +22,26 @@ fn enforces_the_preview_size_limit() {
 
 #[test]
 fn rejects_non_regular_inputs() {
-    assert!(read_source(std::path::Path::new("/dev/null")).is_err());
+    #[cfg(unix)]
+    let device = "/dev/null";
+    #[cfg(windows)]
+    let device = r"\\.\NUL";
+    assert!(read_source(std::path::Path::new(device)).is_err());
+}
+
+#[cfg(windows)]
+#[test]
+fn accepts_a_utf16_wlx_path_and_rejects_a_null_unicode_argument() {
+    use std::{ffi::OsStr, os::windows::ffi::OsStrExt, path::Path};
+
+    let path = OsStr::new("příliš-🦀.md");
+    let wide: Vec<_> = path.encode_wide().chain([0]).collect();
+    // SAFETY: wide is readable and NUL-terminated.
+    let parsed = unsafe { super::windows::path_from_wide(wide.as_ptr()) };
+    assert_eq!(parsed.as_deref(), Some(Path::new(path)));
+
+    // SAFETY: Both null handles are explicitly allowed by the boundary.
+    assert!(unsafe { super::ListLoadW(std::ptr::null_mut(), std::ptr::null(), 0) }.is_null());
 }
 
 #[test]

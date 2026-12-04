@@ -39,9 +39,17 @@ for SYMBOL in ListLoad ListCloseWindow ListGetDetectString MarkdownWlxLicense Ma
   printf '%s\n' "$SYMBOLS" | grep -q " $PREFIX$SYMBOL\$"
 done
 
-PLUGIN="$PLUGIN" python3 - <<'PY'
+PLUGIN="$PLUGIN" MANIFEST="$ROOT/Cargo.toml" python3 - <<'PY'
 import ctypes
+import json
 import os
+import subprocess
+
+metadata = json.loads(subprocess.check_output([
+    "cargo", "metadata", "--offline", "--no-deps", "--format-version", "1",
+    "--manifest-path", os.environ["MANIFEST"],
+]))
+expected_version = metadata["packages"][0]["version"].encode()
 
 plugin = ctypes.CDLL(os.environ["PLUGIN"])
 buffer = ctypes.create_string_buffer(128)
@@ -55,7 +63,7 @@ assert b'EUPL 1.2' in license_fn(), license_fn()
 
 version_fn = plugin.MarkdownWlxVersion
 version_fn.restype = ctypes.c_char_p
-assert version_fn() == b'0.3.0', version_fn()
+assert version_fn() == expected_version, version_fn()
 print(f"ok: {os.path.basename(os.environ['PLUGIN'])}: {buffer.value.decode()}")
 PY
 

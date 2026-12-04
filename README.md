@@ -1,13 +1,14 @@
 # Markdown WLX viewer for Double Commander
 
-Standalone Linux Qt5 and Apple Silicon macOS Cocoa WLX (Lister) plugin for
-quick F3 previews of Markdown files inside Double Commander. The plugin is
-implemented in Rust and does not require a Double Commander fork or rebuild.
+Standalone WLX (Lister) plugin for quick F3 previews of Markdown files inside
+Double Commander on Linux Qt5, Apple Silicon macOS Cocoa, and 64-bit Windows
+(alpha). The plugin is implemented in Rust and works with unmodified Double
+Commander builds.
 
 Copyright (C) 2026 Martin Brozkeff Malec. Licensed under the [European Union
 Public Licence 1.2](LICENSE).
 
-Version **0.3.0** adds a native Apple Silicon Cocoa backend alongside Linux Qt5.
+Version **0.4.0-a1** adds an experimental Windows backend for x64 and ARM64.
 
 ## Features and safety
 
@@ -51,12 +52,16 @@ HTML and CSS, with JavaScript disabled, a nonpersistent data store, restrictive
 content security policy, and navigation and new windows blocked. It uses
 the host's application and main thread; no Qt libraries are needed on macOS.
 
+On Windows, the plugin embeds a read-only Win32 Rich Edit control and exports
+`ListLoadW` for Unicode filenames. It renders basic Markdown formatting as
+RTF from the same filtered events. Windows tables are shown as tab-separated
+rows and footnotes as inline labels and definitions. F3 behavior still needs
+testing in Double Commander on Windows.
+
 ## Requirements
 
-Shared build requirements:
-
-- Rust 1.82 or newer and Cargo;
-- a C++17 compiler.
+All builds require Rust 1.82 or newer and Cargo. Linux and macOS also require
+a C++17 compiler.
 
 Linux additionally requires `pkg-config` and Qt 5.15 Widgets development
 files. Apple Silicon macOS requires Apple's Command Line Tools
@@ -64,14 +69,16 @@ files. Apple Silicon macOS requires Apple's Command Line Tools
 the ABI smoke check. WebKit APIs require macOS 11 or newer; older systems
 have not been tested.
 
-Python 3 is required for the ABI smoke check on both platforms. Linux GUI
+Python 3 is required for the ABI smoke check on Linux and macOS. Linux GUI
 smoke checks also require the Qt5 development files and C++ compiler.
 
 At runtime, the matching Qt5 libraries are supplied by the host system. Qt
 libraries are dynamically linked and are not bundled into the plugin.
 On macOS, AppKit and WebKit are supplied by the operating system.
+For Windows MSVC builds, install Rust, the Visual C++ build tools for the
+target architecture, and the Windows SDK. The preview uses system Rich Edit.
 
-## Build and install
+## Build and install on Linux and macOS
 
 Build the native plugin locally:
 
@@ -83,8 +90,8 @@ On Linux the output is `build/markdown-wlx-<architecture>-linux-qt5.wlx`.
 On Apple Silicon macOS it is `build/markdown-wlx-aarch64-darwin-cocoa.wlx`.
 Explicit `./scripts/build.sh qt5` on Linux and `./scripts/build.sh cocoa` on
 macOS are also accepted. Each build selects only its native platform, rejects
-mismatched backends, and overrides Cargo's configured target. No cross builds
-or universal binaries are produced. Run the helper from any working directory.
+mismatched backends, and overrides Cargo's configured target. Run the helper
+from any working directory.
 The build strips non-loadable symbols and debug information while retaining
 the exported WLX functions. macOS artifacts are ad-hoc signed after stripping.
 Rust dependencies are locked in `Cargo.lock`.
@@ -108,6 +115,26 @@ prints the installed path; register it manually under Options → Plugins → WL
 It does not change Double Commander's configuration or app bundle. Restart
 Double Commander before using a replacement for an already loaded plugin.
 
+## Build and install on Windows
+
+From a Visual Studio Developer PowerShell configured for your target:
+
+```powershell
+$target = 'x86_64-pc-windows-msvc' # Use aarch64-pc-windows-msvc for ARM64.
+rustup target add $target
+cargo test --locked --target $target
+cargo build --locked --release --lib --target $target
+Copy-Item "target/$target/release/markdown_wlx.dll" "markdown-wlx-$target.wlx64"
+```
+
+Run the tests on a Windows machine that can execute the selected target.
+The [Windows build workflow](.github/workflows/windows.yml) runs only on manual
+dispatch. It builds and tests x64 and uploads a `.wlx64` artifact.
+
+Register the `.wlx64` under Options → Plugins → WLX. Match the plugin to the
+Double Commander process. On Windows 11 ARM64, x64 Double Commander under
+emulation uses the x64 plugin. An ARM64 plugin needs an ARM64 host build.
+
 ## Verification
 
 Run Rust checks and the ABI smoke test with:
@@ -123,7 +150,13 @@ The smoke test checks exported WLX symbols, shared-library loading, native
 dependencies, detection string, license, and version. Linux additionally
 checks an offscreen host's widget creation, resize, and close lifecycle.
 macOS checks Mach-O ARM64 architecture, AppKit/WebKit linkage, absence of Qt,
-and the ad-hoc signature; Cocoa GUI testing is manual.
+and the ad-hoc signature. GUI testing on macOS and Windows is manual.
+
+For Windows F3 validation, open `tests/fixtures/manual.md` under a Unicode
+filename. Check formatting, text selection, resizing, and closing and reopening
+the preview. Links and images should show only their labels or alt text, and
+raw HTML should appear as text. Check that files over 4 MiB fall back to the
+built-in viewer.
 
 The optional `./scripts/benchmark-render.sh` requires Free Pascal and compares
 the shared Markdown subset against the archived v0.1 Pascal parser. The v0.2.0
@@ -156,8 +189,10 @@ Cargo.toml, Cargo.lock       Rust cdylib package and pinned dependencies
 build.rs                     Native platform shim build configuration
 src/lib.rs                   WLX ABI and bounded file handling
 src/markdown.rs              Safe Markdown event filtering and rendering
+src/markdown/rtf.rs          Rich-text renderer for Win32
 src/qt5_shim.cpp             Minimal Qt5 widget bridge
 src/cocoa_shim.mm            Minimal Cocoa/WebKit view bridge
+src/win32_shim.c             Minimal Win32 Rich Edit bridge
 tests/                       Separate Rust unit tests and offscreen Qt host checks
 benchmarks/                  Shared renderer benchmark fixture and harness
 scripts/build.sh             Native release build (Linux Qt5 / macOS Cocoa)

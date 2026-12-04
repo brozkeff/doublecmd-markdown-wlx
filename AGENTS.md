@@ -1,9 +1,9 @@
 # Agent Notes
 
-This repository contains a standalone Linux Qt5 and Apple Silicon macOS Cocoa
-WLX (Lister) plugin for Double Commander. The production plugin is a shared
-Rust `cdylib`; native view boundaries are the exception-safe C++ shim in
-`src/qt5_shim.cpp` and ARC Objective-C++ shim in `src/cocoa_shim.mm`.
+This repository contains a standalone WLX (Lister) plugin for Double Commander
+with Linux Qt5, Apple Silicon macOS Cocoa, and an alpha Win32 backend. The plugin
+is a Rust `cdylib` with native view shims in `src/qt5_shim.cpp`,
+`src/cocoa_shim.mm`, and `src/win32_shim.c`.
 The source and documentation are licensed under EUPL 1.2; copyright is held
 by Martin Brozkeff Malec. See `README.md`, `LICENSE`, and
 `THIRD-PARTY-NOTICES.md` before changing distribution or attribution details.
@@ -26,13 +26,17 @@ in the host. The Cocoa backend has been manually tested successfully by the
 user in ARM64 Double Commander 1.2.7 gamma on macOS 27. macOS builds link only
 system AppKit/WebKit frameworks; keep JavaScript disabled, the restrictive
 CSP, and navigation/new-window blocking in the Cocoa bridge.
+Windows builds use a read-only system Rich Edit control. Escape Markdown text
+for RTF and keep URL detection disabled. Validate F3 in a Windows Double
+Commander process with the same architecture as the plugin.
 
 Keep Rust test bodies in separate files under `tests/unit/`; use test-only
 path modules when tests need access to private helpers.
 
 The replaced v0.1 Pascal sources and build scripts are retained under `v0.1/`
 for review and may be removed later. Release binaries are published manually
-as GitHub release assets; there are no GitHub Actions.
+as GitHub release assets. The Windows GitHub Actions workflow runs only on
+manual dispatch.
 
 Architecture decisions are in `docs/decisions/`, starting at `0001`. Write a
 new numbered ADR for a significant decision using minimal YAML metadata

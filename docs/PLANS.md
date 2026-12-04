@@ -23,3 +23,10 @@
 - [x] User manually tested the copied plugin in ARM64 Cocoa Double Commander 1.2.7 gamma.
 - [ ] Complete the broader macOS release checklist in README.
 - [ ] Run Linux Qt5 build, Rust checks, and host smoke test on Linux.
+
+## v0.4.0 Windows alpha
+
+- [x] Add a Win32 preview with shared Markdown filtering and Unicode WLX paths.
+- [x] Prepare a manually triggered x64 Windows build workflow.
+- [ ] Run the x64 workflow and verify F3 in Double Commander on Windows.
+- [ ] Verify the ARM64 plugin with an ARM64 Double Commander build.

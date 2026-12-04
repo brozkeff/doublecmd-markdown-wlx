@@ -6,6 +6,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [v0.4.0-a1] - 2026-12-04
+
+### Added
+
+- Initial 64-bit Windows backend using the system Win32 Rich Edit control.
+  Windows previews use read-only rich text with the shared Markdown safety
+  filter and 4 MiB limit. The Windows WLX interface accepts UTF-16 filenames.
+- A manually triggered GitHub Actions workflow to test and build an x64
+  Windows plugin and upload the build artifact.
+
+### Tested
+
+- Apple Silicon macOS release build, ABI smoke test, Rust tests, and Clippy.
+- x64 and ARM64 Windows cross-builds with LLVM-MinGW and WLX export checks.
+- Windows host testing in Double Commander is pending.
+
 ## [v0.3.0] - 2026-09-27
 
 ### Added

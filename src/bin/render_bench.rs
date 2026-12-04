@@ -4,6 +4,11 @@
 #[path = "../markdown.rs"]
 mod markdown;
 
+#[cfg(unix)]
+use markdown::render_to_html as render;
+#[cfg(windows)]
+use markdown::rtf::render_to_rtf as render;
+
 use std::env;
 use std::fs;
 use std::hint::black_box;
@@ -26,7 +31,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let start = Instant::now();
     let mut output_bytes = 0usize;
     for _ in 0..iterations {
-        output_bytes += black_box(markdown::render_to_html(black_box(&source))).len();
+        output_bytes += black_box(render(black_box(&source))).len();
     }
     let elapsed = start.elapsed();
     println!(

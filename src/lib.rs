@@ -1,18 +1,20 @@
 // Copyright (C) 2026 Martin Brozkeff Malec
 // Licensed under the EUPL, Version 1.2.
 
-//! Standalone Rust WLX plugin for safe Markdown previews in Qt5 or Cocoa Double Commander.
+//! Standalone Rust WLX plugin for safe Markdown previews in Double Commander.
 //!
 //! Rust owns WLX validation, bounded file reading, Markdown rendering, and
 //! panic containment. A narrow native shim owns platform view creation and destruction.
 
 mod markdown;
+#[cfg(windows)]
+mod windows;
 
 #[cfg(test)]
 #[path = "../tests/unit/plugin.rs"]
 mod tests;
 
-use std::ffi::{c_char, c_void, CStr, OsStr};
+use std::ffi::{c_char, c_void, CStr};
 use std::fs::OpenOptions;
 use std::io::Read;
 use std::panic::{catch_unwind, AssertUnwindSafe};
@@ -26,8 +28,8 @@ const VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
 unsafe extern "C" {
     fn markdown_wlx_create(
         parent_handle: *mut c_void,
-        html: *const c_char,
-        html_length: usize,
+        document: *const c_char,
+        document_length: usize,
     ) -> *mut c_void;
     fn markdown_wlx_destroy(window_handle: *mut c_void);
 }
@@ -45,12 +47,12 @@ fn path_from_c_string(file_to_load: *const c_char) -> Option<PathBuf> {
     let bytes = unsafe { CStr::from_ptr(file_to_load) }.to_bytes();
     #[cfg(unix)]
     {
-        use std::os::unix::ffi::OsStrExt;
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
         Some(PathBuf::from(OsStr::from_bytes(bytes)))
     }
-    #[cfg(not(unix))]
+    #[cfg(windows)]
     {
-        Some(PathBuf::from(String::from_utf8_lossy(bytes).into_owned()))
+        windows::path_from_ansi(bytes)
     }
 }
 
@@ -74,6 +76,10 @@ fn read_source(path: &Path) -> Result<String, ()> {
         options.custom_flags(libc::O_NONBLOCK);
     }
     let file = options.open(path).map_err(|_| ())?;
+    #[cfg(windows)]
+    if !windows::is_disk_file(&file) {
+        return Err(());
+    }
     if !file.metadata().map_err(|_| ())?.is_file() {
         return Err(());
     }
@@ -84,35 +90,57 @@ fn read_source(path: &Path) -> Result<String, ()> {
     source_from_bytes(bytes)
 }
 
-fn load_plugin(parent: *mut c_void, file_to_load: *const c_char) -> *mut c_void {
+fn load_plugin(
+    parent: *mut c_void,
+    file_path: impl FnOnce() -> Option<PathBuf>,
+) -> Option<*mut c_void> {
     if parent.is_null() {
-        return std::ptr::null_mut();
+        return None;
     }
-    let Some(path) = path_from_c_string(file_to_load) else {
-        return std::ptr::null_mut();
-    };
-    let Ok(source) = read_source(&path) else {
-        return std::ptr::null_mut();
-    };
-    let html = markdown::render_to_html(&source);
-    if html.len() > i32::MAX as usize {
-        return std::ptr::null_mut();
-    }
+    let path = file_path()?;
+    let source = read_source(&path).ok()?;
+    #[cfg(unix)]
+    let document = markdown::render_to_html(&source);
+    #[cfg(windows)]
+    let document = markdown::rtf::render_to_rtf(&source);
+    i32::try_from(document.len()).ok()?;
 
     // SAFETY: WLX calls ListLoad on the host GUI thread with a live native
-    // parent (QWidget on Linux, NSView on macOS). The shim copies the HTML
-    // during this call without retaining the borrowed pointer.
-    unsafe { markdown_wlx_create(parent, html.as_ptr().cast(), html.len()) }
+    // parent. The shim consumes the document synchronously without retaining
+    // the borrowed pointer.
+    Some(unsafe { markdown_wlx_create(parent, document.as_ptr().cast(), document.len()) })
 }
 
 /// Creates the read-only Markdown preview widget, or returns a null WLX handle.
 #[no_mangle]
-pub extern "C" fn ListLoad(
+pub extern "system" fn ListLoad(
     parent: *mut c_void,
     file_to_load: *const c_char,
     _show_flags: i32,
 ) -> *mut c_void {
-    guarded(|| load_plugin(parent, file_to_load)).unwrap_or(std::ptr::null_mut())
+    guarded(|| load_plugin(parent, || path_from_c_string(file_to_load)))
+        .flatten()
+        .unwrap_or(std::ptr::null_mut())
+}
+
+/// Windows Unicode entry point for a NUL-terminated UTF-16 filename.
+///
+/// # Safety
+/// The filename must be null or a readable NUL-terminated UTF-16 string, and
+/// the parent must be null or a live HWND on the calling GUI thread.
+#[cfg(windows)]
+#[no_mangle]
+pub unsafe extern "system" fn ListLoadW(
+    parent: *mut c_void,
+    file_to_load: *const u16,
+    _show_flags: i32,
+) -> *mut c_void {
+    guarded(|| {
+        // SAFETY: The WLX caller supplies the path for the duration of this call.
+        load_plugin(parent, || unsafe { windows::path_from_wide(file_to_load) })
+    })
+    .flatten()
+    .unwrap_or(std::ptr::null_mut())
 }
 
 /// Destroys the widget returned by [`ListLoad`].
@@ -121,7 +149,7 @@ pub extern "C" fn ListLoad(
 /// `list_window` must be null or a live widget returned by this plugin, and
 /// this function must run on the host GUI thread exactly once for that view.
 #[no_mangle]
-pub unsafe extern "C" fn ListCloseWindow(list_window: *mut c_void) {
+pub unsafe extern "system" fn ListCloseWindow(list_window: *mut c_void) {
     let _ = guarded(|| {
         if !list_window.is_null() {
             // SAFETY: The WLX host passes the live handle previously returned
@@ -142,7 +170,7 @@ fn write_detect_string(buffer: &mut [u8]) {
 
 /// Writes the WLX extension detection string into the host-provided buffer.
 #[no_mangle]
-pub extern "C" fn ListGetDetectString(buffer: *mut c_char, max_len: i32) {
+pub extern "system" fn ListGetDetectString(buffer: *mut c_char, max_len: i32) {
     let _ = guarded(|| {
         if buffer.is_null() || max_len <= 0 {
             return;

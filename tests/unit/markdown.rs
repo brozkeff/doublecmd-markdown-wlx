@@ -53,3 +53,19 @@ fn renders_links_as_text_and_images_as_alt_text() {
     assert!(!html.contains("href=\"javascript:"));
     assert!(!html.contains("src=\""));
 }
+#[test]
+fn rich_text_preserves_formatting_and_escapes_rtf_controls() {
+    let rtf = super::rtf::render_to_rtf(
+        "# Heading\n\n**bold** and *italic*\n\n![alt](https://example.com/image)\n\n\
+         [label](https://example.com/link)\n\n<iframe src=\"remote\"></iframe>\n\n\
+         \x60{\\object} 🦀\x60",
+    );
+    assert!(rtf.starts_with(r"{\rtf1"));
+    assert!(rtf.contains(r"{\b\fs34 Heading}\par"));
+    assert!(rtf.contains(r"{\b bold} and {\i italic}"));
+    assert!(rtf.contains("alt"));
+    assert!(rtf.contains("label"));
+    assert!(rtf.contains("<iframe"));
+    assert!(!rtf.contains("https://example.com/"));
+    assert!(rtf.contains(r"\{\\object\} \u-10178?\u-8832?"));
+}
